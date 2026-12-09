@@ -30,7 +30,7 @@ function saveNow() {
   try {
     const now = Date.now(), out = [];
     for (const r of rooms.values()) {
-      out.push({ code: r.code, pin: r.pin, createdAt: r.createdAt,
+      out.push({ name: r.name || '', code: r.code, pin: r.pin, createdAt: r.createdAt,
         members: [...r.members.values()].map((m) => ({ id: m.id, token: m.token, name: m.name, admin: m.admin, joinedAt: m.joinedAt, seen: m.conn ? now : (m.offlineAt || now) })) });
     }
     fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -43,7 +43,7 @@ function loadRooms() {
   try {
     const j = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
     for (const r of j.rooms || []) {
-      const room = { code: r.code, pin: r.pin || '', members: new Map(), createdAt: r.createdAt || Date.now() };
+      const room = { name: r.name || '', code: r.code, pin: r.pin || '', members: new Map(), createdAt: r.createdAt || Date.now() };
       for (const m of r.members || []) {
         room.members.set(m.id, { id: m.id, token: m.token, name: m.name, admin: !!m.admin, joinedAt: m.joinedAt || Date.now(),
           conn: null, offlineAt: m.seen || Date.now(), lat: 0, lon: 0, brg: -1, spd: 0, posAt: 0 });
@@ -151,7 +151,7 @@ function rosterOf(r) {
   return [...r.members.values()].map((m) => ({ id: m.id, name: m.name, admin: m.admin, on: !!m.conn }));
 }
 function broadcastRoster(r) {
-  const msg = JSON.stringify({ t: 'roster', roster: rosterOf(r), max: MAX_MEMBERS, maxAdmin: MAX_ADMINS });
+  const msg = JSON.stringify({ t: 'roster', name: r.name || '', roster: rosterOf(r), max: MAX_MEMBERS, maxAdmin: MAX_ADMINS });
   for (const m of r.members.values()) if (m.conn) m.conn.sendText(msg);
 }
 function addMember(r, conn, name, admin) {
@@ -278,6 +278,13 @@ function onText(conn, text) {
       const x = { id: m.id, name: m.name, lat: ok ? lat : (has ? m.lat : null), lon: ok ? lon : (has ? m.lon : null), since: now };
       sosOf(r).set(m.id, x);
       broadcastAll(r, { t: 'sos', on: true, id: x.id, name: x.name, lat: x.lat, lon: x.lon });
+      break;
+    }
+    case 'rename': {
+      if (!m) return;
+      if (!m.admin) return err(conn, 'noperm', 'Hanya admin boleh tukar nama bilik');
+      r.name = String(o.name || '').trim().slice(0, 24);
+      markDirty(); broadcastRoster(r);
       break;
     }
     case 'sosoff': {
